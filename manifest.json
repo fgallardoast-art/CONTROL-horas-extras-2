@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Control Horas Extras Javier Cortes 2.0",
+  "short_name": "Control Horas",
+  "description": "Sistema de control de horas extras con GPS y funcionamiento offline.",
+  "lang": "es-CL",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1e3a5f",
+  "categories": [
+    "business",
+    "productivity",
+    "utilities"
+  ],
+  "prefer_related_applications": false
+}
