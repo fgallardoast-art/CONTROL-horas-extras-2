@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+
+  <meta charset="UTF-8">
+
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <meta name="theme-color" content="#17365d">
+
+  <meta name="apple-mobile-web-app-capable"
+    content="yes">
+
+  <meta name="apple-mobile-web-app-status-bar-style"
+    content="default">
+
+  <title>Control Horas Extras 2.0</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+
+  <script src="./app.js" defer></script>
+
+</head>
+
+<body>
+
+  <header>
+    <h1>CONTROL HORAS EXTRAS</h1>
+    <p>JAVIER CORTES 2.0</p>
+    <span>Aplicación del trabajador</span>
+  </header>
+
+  <main class="contenedor">
+
+    <section class="tarjeta">
+
+      <h2>Estado de la aplicación</h2>
+
+      <p id="estadoConexion">
+        Comprobando conexión...
+      </p>
+
+      <p id="estadoAlmacenamiento">
+        Comprobando almacenamiento...
+      </p>
+
+      <p id="estadoOffline">
+        Comprobando disponibilidad offline...
+      </p>
+
+      <p id="estadoServidor">
+        Servidor pendiente de conexión
+      </p>
+
+      <div class="etiquetaPrueba">
+        MODO DESARROLLO
+      </div>
+
+    </section>
+
+    <section class="tarjeta" id="panelLogin">
+
+      <h2>Iniciar sesión</h2>
+
+      <form id="formLogin">
+
+        <label for="rut">RUT del trabajador</label>
+
+        <input
+          id="rut"
+          type="text"
+          placeholder="12345678-9"
+          autocomplete="username"
+          required>
+
+        <label for="clave">Contraseña</label>
+
+        <input
+          id="clave"
+          type="password"
+          placeholder="Ingrese su contraseña"
+          autocomplete="current-password"
+          required>
+
+        <label class="mostrarClave">
+
+          <input
+            id="mostrarClave"
+            type="checkbox">
+
+          Mostrar contraseña
+
+        </label>
+
+        <button
+          id="botonLogin"
+          type="submit"
+          class="boton"
+          disabled>
+
+          INICIAR SESIÓN
+
+        </button>
+
+      </form>
+
+      <p id="mensajeLogin" role="status"></p>
+
+    </section>
+
+    <div id="panelTrabajador" hidden>
+
+      <section class="tarjeta">
+
+        <h2>Información del trabajador</h2>
+
+        <p>
+          Nombre:
+          <strong id="nombreTrabajador"></strong>
+        </p>
+
+        <p>
+          RUT:
+          <strong id="rutTrabajador"></strong>
+        </p>
+
+        <p>
+          Faena:
+          <strong id="faenaTrabajador"></strong>
+        </p>
+
+        <p id="estadoRecorrido"></p>
+
+      </section>
+
+      <section class="tarjeta">
+
+        <h2>Registrar marcación</h2>
+
+        <label for="descripcionActividad">
+          Descripción de actividad (opcional)
+        </label>
+
+        <textarea
+          id="descripcionActividad"
+          maxlength="500"
+          rows="4"
+          placeholder="Describa la actividad realizada">
+        </textarea>
+
+        <p id="contadorCaracteres">
+          0 / 500 caracteres
+        </p>
+
+        <div class="cuadricula">
+
+          <button
+            id="marca0"
+            class="marcacion"
+            disabled>
+
+            <span class="icono">🏠</span>
+            SALIDA DE CASA
+
+          </button>
+
+          <button
+            id="marca1"
+            class="marcacion"
+            disabled>
+
+            <span class="icono">🏗️</span>
+            LLEGADA A FAENA
+
+          </button>
+
+          <button
+            id="marca2"
+            class="marcacion"
+            disabled>
+
+            <span class="icono">🚛</span>
+            SALIDA DE FAENA
+
+          </button>
+
+          <button
+            id="marca3"
+            class="marcacion"
+            disabled>
+
+            <span class="icono">🏡</span>
+            LLEGADA A CASA
+
+          </button>
+
+        </div>
+
+        <p class="aviso">
+          La ubicación GPS se solicita únicamente
+          al realizar una marcación.
+        </p>
+
+        <p class="aviso">
+          Las marcaciones sin conexión permanecerán
+          almacenadas en el dispositivo hasta que
+          puedan sincronizarse.
+        </p>
+
+        <p id="mensajeMarcacion" role="status"></p>
+
+      </section>
+
+      <section class="tarjeta">
+
+        <h2>Sincronización</h2>
+
+        <p>
+          Marcaciones pendientes:
+          <strong id="cantidadPendientes">0</strong>
+        </p>
+
+        <p>
+          Marcaciones sincronizadas:
+          <strong id="cantidadSincronizadas">0</strong>
+        </p>
+
+        <button
+          id="botonSincronizar"
+          class="boton verde"
+          disabled>
+
+          SINCRONIZAR AHORA
+
+        </button>
+
+        <p id="mensajeSincronizacion" role="status"></p>
+
+      </section>
+
+      <section class="tarjeta">
+
+        <h2>Mis marcaciones</h2>
+
+        <p id="contadorMarcaciones">
+          Registros locales: 0
+        </p>
+
+        <div id="listaMarcaciones"></div>
+
+        <button
+          id="botonActualizarHistorial"
+          class="boton"
+          disabled>
+
+          ACTUALIZAR HISTORIAL
+
+        </button>
+
+      </section>
+
+      <section class="tarjeta">
+
+        <button
+          id="botonCerrarSesion"
+          class="boton rojo"
+          disabled>
+
+          CERRAR SESIÓN
+
+        </button>
+
+      </section>
+
+    </div>
+
+  </main>
+
+  <footer>
+
+    <p>CONTROL HORAS EXTRAS JAVIER CORTES 2.0</p>
+
+    <p>Aplicación PWA - Versión de desarrollo 1.0</p>
+
+  </footer>
+
+</body>
+</html>
