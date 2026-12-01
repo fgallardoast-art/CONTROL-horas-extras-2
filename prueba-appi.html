@@ -5,9 +5,7 @@
   <meta name="viewport"
         content="width=device-width, initial-scale=1.0">
 
-  <title>Prueba API - Control Horas Extras 2.0</title>
-
-  <!-- VERSION 1.1 -->
+  <title>Prueba API 1.2 - Control Horas Extras</title>
 
   <style>
     body {
@@ -34,6 +32,7 @@
       width: 100%;
       font-size: 17px;
       cursor: pointer;
+      margin-bottom: 12px;
     }
 
     button:disabled {
@@ -55,6 +54,10 @@
     .error {
       color: red;
     }
+
+    .pendiente {
+      color: #a66b00;
+    }
   </style>
 </head>
 
@@ -65,13 +68,33 @@
   <h1>CONTROL HORAS EXTRAS</h1>
   <h2>JAVIER CORTES 2.0</h2>
 
-  <h3>Prueba de conexion API 1.1</h3>
+  <h3>Prueba de conexion API 1.2</h3>
 
-  <p>Modo desarrollo - Solo lectura</p>
+  <p>Modo desarrollo - Sin escritura real</p>
 
-  <button id="boton">
-    PROBAR CONEXION
+  <button id="botonGet">
+    1. PROBAR CONEXION GET
   </button>
+
+  <button id="botonPost">
+    2. PROBAR CONEXION POST
+  </button>
+
+  <button id="botonSeguridad">
+    3. PROBAR ACCION NO AUTORIZADA
+  </button>
+
+  <h3 id="estadoGet" class="pendiente">
+    GET: PENDIENTE
+  </h3>
+
+  <h3 id="estadoPost" class="pendiente">
+    POST: PENDIENTE
+  </h3>
+
+  <h3 id="estadoSeguridad" class="pendiente">
+    SEGURIDAD: PENDIENTE
+  </h3>
 
   <h3 id="estado">
     Esperando prueba...
@@ -86,71 +109,195 @@
 const API_URL =
   "https://script.google.com/macros/s/AKfycbx92kA8a30W_1YG9slxEPbuH3ORCfuszPYqK0uRjNrUfVpS1xROr_VYBx3KaUo3w_-p/exec";
 
-const boton = document.getElementById("boton");
-const estado = document.getElementById("estado");
-const resultado = document.getElementById("resultado");
+const botonGet =
+  document.getElementById("botonGet");
 
-async function probarConexion() {
+const botonPost =
+  document.getElementById("botonPost");
 
-  boton.disabled = true;
+const botonSeguridad =
+  document.getElementById("botonSeguridad");
+
+const estado =
+  document.getElementById("estado");
+
+const resultado =
+  document.getElementById("resultado");
+
+const pruebas = {
+  GET: false,
+  POST: false,
+  SEGURIDAD: false
+};
+
+function bloquearBotones(bloquear) {
+
+  botonGet.disabled = bloquear;
+  botonPost.disabled = bloquear;
+  botonSeguridad.disabled = bloquear;
+
+}
+
+function actualizarEstado(tipo, correcto) {
+
+  const elementos = {
+    GET: "estadoGet",
+    POST: "estadoPost",
+    SEGURIDAD: "estadoSeguridad"
+  };
+
+  const elemento =
+    document.getElementById(elementos[tipo]);
+
+  pruebas[tipo] = correcto;
+
+  elemento.className =
+    correcto ? "correcto" : "error";
+
+  elemento.textContent =
+    tipo + ": " +
+    (correcto ? "APROBADA" : "RECHAZADA");
+
+}
+
+function verificarRespuesta(datos) {
+
+  return (
+    datos &&
+    datos.correcto === true &&
+    datos.servidor === "CONECTADO" &&
+    datos.modo === "SOLO_PRUEBA" &&
+    datos.baseDatosConectada === false &&
+    datos.escrituraReal === false &&
+    datos.guardadosEnSheets === 0
+  );
+
+}
+
+async function ejecutarPrueba(tipo) {
+
+  bloquearBotones(true);
+
   estado.className = "";
-  estado.textContent = "Conectando con el servidor...";
+  estado.textContent =
+    "Ejecutando prueba " + tipo + "...";
+
   resultado.textContent = "";
 
-  const controlador = new AbortController();
+  const controlador =
+    new AbortController();
 
   const tiempo = setTimeout(function() {
+
     controlador.abort();
+
   }, 30000);
 
   try {
 
-    const url = new URL(API_URL);
+    let url = API_URL;
 
-    url.searchParams.set("accion", "PING");
-
-    const respuesta = await fetch(url.toString(), {
-      method: "GET",
+    const opciones = {
       mode: "cors",
       credentials: "omit",
       redirect: "follow",
       cache: "no-store",
       signal: controlador.signal
-    });
+    };
 
-    if (!respuesta.ok) {
-      throw new Error("HTTP " + respuesta.status);
+    if (tipo === "GET") {
+
+      url += "?accion=PING";
+
+      opciones.method = "GET";
+
+    } else {
+
+      opciones.method = "POST";
+
+      opciones.headers = {
+        "Content-Type": "text/plain;charset=UTF-8"
+      };
+
+      opciones.body = JSON.stringify({
+
+        accion:
+          tipo === "SEGURIDAD"
+            ? "ACCION_FICTICIA_NO_AUTORIZADA"
+            : "PING"
+
+      });
+
     }
 
-    const datos = await respuesta.json();
+    const respuesta =
+      await fetch(url, opciones);
+
+    if (!respuesta.ok) {
+
+      throw new Error(
+        "HTTP " + respuesta.status
+      );
+
+    }
+
+    const datos =
+      await respuesta.json();
 
     resultado.textContent =
       JSON.stringify(datos, null, 2);
 
-    if (
-      datos.correcto !== true ||
-      datos.servidor !== "CONECTADO" ||
-      datos.modo !== "SOLO_PRUEBA" ||
-      datos.baseDatosConectada !== false ||
-      datos.escrituraReal !== false ||
-      datos.guardadosEnSheets !== 0
-    ) {
-      throw new Error(
-        "Respuesta inesperada del servidor"
-      );
+    if (tipo === "SEGURIDAD") {
+
+      if (
+        datos.correcto !== false ||
+        datos.mensaje !== "Accion no autorizada"
+      ) {
+
+        throw new Error(
+          "Respuesta de seguridad inesperada"
+        );
+
+      }
+
+    } else {
+
+      if (!verificarRespuesta(datos)) {
+
+        throw new Error(
+          "Respuesta inesperada del servidor"
+        );
+
+      }
+
     }
+
+    actualizarEstado(tipo, true);
 
     estado.className = "correcto";
 
     estado.textContent =
-      "CONEXION EXITOSA - PRUEBA APROBADA";
+      "PRUEBA " + tipo + " APROBADA";
+
+    if (
+      pruebas.GET &&
+      pruebas.POST &&
+      pruebas.SEGURIDAD
+    ) {
+
+      estado.textContent =
+        "TODAS LAS PRUEBAS APROBADAS";
+
+    }
 
   } catch (error) {
+
+    actualizarEstado(tipo, false);
 
     estado.className = "error";
 
     estado.textContent =
-      "ERROR DE CONEXION O VALIDACION";
+      "ERROR EN PRUEBA " + tipo;
 
     resultado.textContent +=
       "\n\nDetalle: " + error.message;
@@ -158,14 +305,32 @@ async function probarConexion() {
   } finally {
 
     clearTimeout(tiempo);
-    boton.disabled = false;
+
+    bloquearBotones(false);
 
   }
+
 }
 
-boton.addEventListener(
+botonGet.addEventListener(
   "click",
-  probarConexion
+  function() {
+    ejecutarPrueba("GET");
+  }
+);
+
+botonPost.addEventListener(
+  "click",
+  function() {
+    ejecutarPrueba("POST");
+  }
+);
+
+botonSeguridad.addEventListener(
+  "click",
+  function() {
+    ejecutarPrueba("SEGURIDAD");
+  }
 );
 
 </script>
