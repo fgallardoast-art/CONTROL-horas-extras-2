@@ -7,6 +7,8 @@
 
   <title>Prueba API - Control Horas Extras 2.0</title>
 
+  <!-- VERSION 1.1 -->
+
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -63,7 +65,7 @@
   <h1>CONTROL HORAS EXTRAS</h1>
   <h2>JAVIER CORTES 2.0</h2>
 
-  <h3>Prueba de conexion API</h3>
+  <h3>Prueba de conexion API 1.1</h3>
 
   <p>Modo desarrollo - Solo lectura</p>
 
@@ -103,7 +105,11 @@ async function probarConexion() {
 
   try {
 
-    const respuesta = await fetch(API_URL, {
+    const url = new URL(API_URL);
+
+    url.searchParams.set("accion", "PING");
+
+    const respuesta = await fetch(url.toString(), {
       method: "GET",
       mode: "cors",
       credentials: "omit",
