@@ -1,21 +1,24 @@
 /*
  * CONTROL HORAS EXTRAS JAVIER CORTES 2.0
  * ARCHIVO: app.js
- * VERSION PWA: 1.1
+ * VERSION PWA: 1.2
  *
- * CONEXION API DE PRUEBAS
+ * VALIDACION API 1.1
  * FUNCIONAMIENTO OFFLINE
- * SIN ESCRITURA EN GOOGLE SHEETS
+ * RECONEXION AUTOMATICA
+ * SIN ESCRITURA REAL EN GOOGLE SHEETS
  */
 
 "use strict";
 
 const CONFIG = Object.freeze({
-  VERSION: "1.1",
+  VERSION: "1.2",
+  VERSION_API: "1.1",
   BD_NOMBRE: "control-horas-pwa-2",
   BD_VERSION: 1,
   ALMACEN: "marcaciones",
   MAX_DESCRIPCION: 500,
+  MAX_LOTE: 20,
   ZONA_HORARIA: "America/Santiago",
   GPS_TIMEOUT: 20000,
   API_TIMEOUT: 30000,
@@ -41,10 +44,11 @@ const ESTADOS_RECORRIDO = [
 let baseLocal = null;
 let usuarioActual = null;
 let marcacionEnProceso = false;
+let sincronizacionEnProceso = false;
 let generacionSesion = 0;
-
 let servidorConectado = false;
 let controladorAPI = null;
+let controladorSync = null;
 let generacionAPI = 0;
 
 function el(id) {
@@ -53,9 +57,14 @@ function el(id) {
 
 function mensaje(id, texto, clase) {
   const elemento = el(id);
-
   elemento.textContent = texto;
   elemento.className = clase || "estado";
+}
+
+function verificar(condicion, texto) {
+  if (!condicion) {
+    throw new Error(texto);
+  }
 }
 
 function generarId() {
@@ -70,7 +79,6 @@ function generarId() {
   if (window.crypto && crypto.getRandomValues) {
 
     const bytes = new Uint8Array(16);
-
     crypto.getRandomValues(bytes);
 
     bytes[6] = (bytes[6] & 15) | 64;
@@ -89,11 +97,8 @@ function generarId() {
     );
   }
 
-  throw new Error(
-    "No se pudo generar un identificador seguro."
-  );
+  throw new Error("No se pudo generar UUID.");
 }
-
 
 /* =========================================
    ALMACENAMIENTO LOCAL
@@ -125,15 +130,11 @@ function abrirBaseLocal() {
         );
 
         almacen.createIndex(
-          "rut",
-          "rut",
-          { unique: false }
+          "rut", "rut", { unique: false }
         );
 
         almacen.createIndex(
-          "fechaHora",
-          "fechaHora",
-          { unique: false }
+          "fechaHora", "fechaHora", { unique: false }
         );
       }
     };
@@ -177,10 +178,7 @@ function guardarRegistro(registro) {
     };
 
     tx.onerror = function() {
-      reject(
-        tx.error ||
-        new Error("No se pudo guardar.")
-      );
+      reject(tx.error || new Error("Error de guardado."));
     };
 
     tx.onabort = function() {
@@ -227,36 +225,125 @@ function obtenerRegistros(rut) {
   });
 }
 
+function actualizarValidaciones(
+  registros,
+  datos,
+  generacion
+) {
+
+  return new Promise(function(resolve, reject) {
+
+    if (
+      !baseLocal ||
+      generacion !== generacionSesion ||
+      !usuarioActual
+    ) {
+      reject(new Error("Sesion no disponible."));
+      return;
+    }
+
+    const tx = baseLocal.transaction(
+      CONFIG.ALMACEN,
+      "readwrite"
+    );
+
+    const almacen = tx.objectStore(CONFIG.ALMACEN);
+
+    let modificados = 0;
+
+    const resultados = new Map();
+
+    datos.aceptados.forEach(function(item) {
+      resultados.set(item.indice, {
+        aceptado: true,
+        detalle: "Validada por API de pruebas 1.1"
+      });
+    });
+
+    datos.rechazados.forEach(function(item) {
+      resultados.set(item.indice, {
+        aceptado: false,
+        detalle: item.motivo
+      });
+    });
+
+    registros.forEach(function(original, indice) {
+
+      const solicitud = almacen.get(original.id);
+
+      solicitud.onsuccess = function() {
+
+        const actual = solicitud.result;
+        const resultado = resultados.get(indice);
+
+        if (
+          generacion !== generacionSesion ||
+          !actual ||
+          actual.rut !== "DEMO" ||
+          actual.esPrueba !== true ||
+          actual.faena !== "F001" ||
+          actual.tipo !== original.tipo ||
+          actual.fechaHora !== original.fechaHora ||
+          !resultado
+        ) {
+          tx.abort();
+          return;
+        }
+
+        if (actual.estadoSync === "VALIDADA_PRUEBA") {
+          return;
+        }
+
+        actual.estadoSync = resultado.aceptado
+          ? "VALIDADA_PRUEBA"
+          : "ERROR_VALIDACION";
+
+        actual.detalleValidacion = resultado.detalle;
+
+        actual.fechaValidacion =
+          new Date().toISOString();
+
+        actual.versionAPI = CONFIG.VERSION_API;
+
+        almacen.put(actual);
+
+        modificados++;
+
+      };
+
+    });
+
+    tx.oncomplete = function() {
+      resolve(modificados);
+    };
+
+    tx.onerror = function() {
+      reject(tx.error || new Error("Error de actualizacion."));
+    };
+
+    tx.onabort = function() {
+      reject(new Error("Actualizacion local cancelada."));
+    };
+
+  });
+}
 
 /* =========================================
-   CONEXION A INTERNET
+   CONEXION
 ========================================= */
 
 function actualizarConexion() {
 
-  if (navigator.onLine) {
+  mensaje(
+    "estadoConexion",
+    navigator.onLine
+      ? "CONEXION DETECTADA"
+      : "SIN CONEXION A INTERNET",
+    navigator.onLine ? "correcto" : "pendiente"
+  );
 
-    mensaje(
-      "estadoConexion",
-      "CONEXION DETECTADA",
-      "correcto"
-    );
-
-  } else {
-
-    mensaje(
-      "estadoConexion",
-      "SIN CONEXION A INTERNET",
-      "pendiente"
-    );
-
-  }
+  actualizarBotonSincronizar();
 }
-
-
-/* =========================================
-   CONEXION API DE PRUEBAS
-========================================= */
 
 function cancelarConsultaAPI() {
 
@@ -270,17 +357,15 @@ function cancelarConsultaAPI() {
   servidorConectado = false;
 }
 
-function verificarRespuestaAPI(datos) {
+function verificarProteccion(datos) {
 
-  return (
+  verificar(
     datos &&
-    datos.correcto === true &&
-    datos.servicio === "CONTROL HORAS EXTRAS API PRUEBAS" &&
-    datos.servidor === "CONECTADO" &&
-    datos.modo === "SOLO_PRUEBA" &&
+    datos.version === CONFIG.VERSION_API &&
     datos.baseDatosConectada === false &&
     datos.escrituraReal === false &&
-    datos.guardadosEnSheets === 0
+    datos.guardadosEnSheets === 0,
+    "Proteccion de servidor no confirmada."
   );
 }
 
@@ -306,11 +391,9 @@ async function verificarServidor() {
   }
 
   const generacion = ++generacionAPI;
-
   const controlador = new AbortController();
 
   controladorAPI = controlador;
-
   servidorConectado = false;
 
   mensaje(
@@ -328,6 +411,7 @@ async function verificarServidor() {
     const url = new URL(CONFIG.API_URL);
 
     url.searchParams.set("accion", "PING");
+    url.searchParams.set("t", Date.now());
 
     const respuesta = await fetch(url.href, {
       method: "GET",
@@ -338,9 +422,10 @@ async function verificarServidor() {
       signal: controlador.signal
     });
 
-    if (!respuesta.ok) {
-      throw new Error("HTTP " + respuesta.status);
-    }
+    verificar(
+      respuesta.ok,
+      "HTTP " + respuesta.status
+    );
 
     const datos = await respuesta.json();
 
@@ -351,11 +436,16 @@ async function verificarServidor() {
       return false;
     }
 
-    if (!verificarRespuestaAPI(datos)) {
-      throw new Error(
-        "Respuesta de servidor no autorizada."
-      );
-    }
+    verificarProteccion(datos);
+
+    verificar(
+      datos.correcto === true &&
+      datos.servicio ===
+        "CONTROL HORAS EXTRAS API PRUEBAS" &&
+      datos.servidor === "CONECTADO" &&
+      datos.modo === "SOLO_PRUEBA",
+      "Respuesta PING inesperada."
+    );
 
     servidorConectado = true;
 
@@ -391,10 +481,12 @@ async function verificarServidor() {
       controladorAPI = null;
     }
 
+    actualizarBotonSincronizar();
+
   }
 }
 
-function gestionarCambioConexion() {
+async function gestionarCambioConexion() {
 
   actualizarConexion();
 
@@ -402,19 +494,370 @@ function gestionarCambioConexion() {
 
     cancelarConsultaAPI();
 
+    if (controladorSync) {
+      controladorSync.abort();
+    }
+
     mensaje(
       "estadoServidor",
       "SERVIDOR SIN CONEXION - MODO OFFLINE",
       "pendiente"
     );
 
-  } else {
+    if (usuarioActual) {
+      mensaje(
+        "mensajeSincronizacion",
+        "Sin internet. Registros conservados localmente.",
+        "pendiente"
+      );
+    }
 
-    verificarServidor();
+    return;
+  }
+
+  if (sincronizacionEnProceso) {
+    return;
+  }
+
+  const conectado = await verificarServidor();
+
+  if (conectado && usuarioActual) {
+    await sincronizarPruebas(false);
+  }
+}
+
+/* =========================================
+   VALIDACION API DE PRUEBAS
+========================================= */
+
+function esPendientePrueba(registro) {
+
+  return (
+    registro.rut === "DEMO" &&
+    registro.faena === "F001" &&
+    registro.esPrueba === true &&
+    (
+      registro.estadoSync === "SOLO_PRUEBA" ||
+      registro.estadoSync === "ERROR_VALIDACION"
+    )
+  );
+}
+
+function actualizarBotonSincronizar() {
+
+  el("botonSincronizar").disabled = (
+    !usuarioActual ||
+    !baseLocal ||
+    !navigator.onLine ||
+    sincronizacionEnProceso ||
+    marcacionEnProceso
+  );
+}
+
+function construirEnvioPrueba(registro, indice) {
+
+  /*
+   * No se envian coordenadas, nombre,
+   * incidencias ni descripciones originales.
+   * La fecha enviada tambien es ficticia.
+   */
+
+  return {
+    id: registro.id,
+    rut: "DEMO",
+    tipo: registro.tipo,
+    fechaHora: new Date(
+      Date.UTC(2026, 0, 1, 8, 0, indice)
+    ).toISOString(),
+    faena: "F001",
+    descripcionActividad:
+      "VALIDACION FICTICIA PWA 1.2",
+    esPrueba: true
+  };
+}
+
+async function enviarLotePrueba(registros, controlador) {
+
+  const tiempo = setTimeout(function() {
+    controlador.abort();
+  }, CONFIG.API_TIMEOUT);
+
+  try {
+
+    const respuesta = await fetch(CONFIG.API_URL, {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store",
+      signal: controlador.signal,
+      headers: {
+        "Content-Type": "text/plain;charset=UTF-8"
+      },
+      body: JSON.stringify({
+        accion: "VALIDAR_MARCACIONES_PRUEBA",
+        registros: registros
+      })
+    });
+
+    verificar(
+      respuesta.ok,
+      "HTTP " + respuesta.status
+    );
+
+    return await respuesta.json();
+
+  } finally {
+
+    clearTimeout(tiempo);
 
   }
 }
 
+function verificarRespuestaLote(datos, registros) {
+
+  verificarProteccion(datos);
+
+  verificar(
+    datos.correcto === true &&
+    datos.modo === "SOLO_VALIDACION" &&
+    datos.almacenamientoPermanente === false &&
+    datos.recibidos === registros.length &&
+    Array.isArray(datos.aceptados) &&
+    Array.isArray(datos.rechazados) &&
+    datos.cantidadAceptados === datos.aceptados.length &&
+    datos.cantidadRechazados === datos.rechazados.length &&
+    datos.aceptados.length + datos.rechazados.length
+      === registros.length,
+    "Respuesta de lote incompleta o invalida."
+  );
+
+  const indices = new Set();
+
+  datos.aceptados.forEach(function(item) {
+
+    verificar(
+      Number.isInteger(item.indice) &&
+      item.indice >= 0 &&
+      item.indice < registros.length &&
+      !indices.has(item.indice) &&
+      item.id === registros[item.indice].id.toLowerCase() &&
+      item.estado === "VALIDADA_PRUEBA",
+      "Confirmacion de marcacion invalida."
+    );
+
+    indices.add(item.indice);
+
+  });
+
+  datos.rechazados.forEach(function(item) {
+
+    verificar(
+      Number.isInteger(item.indice) &&
+      item.indice >= 0 &&
+      item.indice < registros.length &&
+      !indices.has(item.indice) &&
+      typeof item.motivo === "string" &&
+      item.motivo.length > 0,
+      "Respuesta de rechazo invalida."
+    );
+
+    indices.add(item.indice);
+
+  });
+
+  verificar(
+    indices.size === registros.length,
+    "Faltan marcaciones en la respuesta."
+  );
+}
+
+async function sincronizarPruebas(manual) {
+
+  if (
+    sincronizacionEnProceso ||
+    marcacionEnProceso ||
+    !usuarioActual ||
+    !baseLocal ||
+    !navigator.onLine ||
+    CONFIG.MODO_PRUEBA !== true ||
+    usuarioActual.esPrueba !== true
+  ) {
+    return;
+  }
+
+  const generacion = generacionSesion;
+
+  sincronizacionEnProceso = true;
+
+  el("botonCerrarSesion").disabled = true;
+
+  actualizarBotonSincronizar();
+
+  let totalAceptadas = 0;
+  let totalRechazadas = 0;
+
+  try {
+
+    if (!servidorConectado) {
+
+      const conectado = await verificarServidor();
+
+      verificar(
+        conectado,
+        "Servidor no disponible. Intente nuevamente."
+      );
+    }
+
+    verificar(
+      generacion === generacionSesion,
+      "La sesion cambio."
+    );
+
+    const registros = await obtenerRegistros("DEMO");
+
+    const pendientes = registros.filter(function(r) {
+
+      return (
+        esPendientePrueba(r) &&
+        (manual || r.estadoSync === "SOLO_PRUEBA")
+      );
+
+    });
+
+    pendientes.sort(function(a, b) {
+      return Date.parse(a.fechaHora) -
+             Date.parse(b.fechaHora);
+    });
+
+    if (!pendientes.length) {
+
+      if (manual) {
+
+        mensaje(
+          "mensajeSincronizacion",
+          "No hay marcaciones pendientes de validacion.",
+          "correcto"
+        );
+
+      }
+
+      return;
+    }
+
+    mensaje(
+      "mensajeSincronizacion",
+      "Validando " + pendientes.length +
+      " marcaciones de prueba...",
+      "estado"
+    );
+
+    for (
+      let i = 0;
+      i < pendientes.length;
+      i += CONFIG.MAX_LOTE
+    ) {
+
+      verificar(
+        navigator.onLine &&
+        generacion === generacionSesion,
+        "Validacion interrumpida."
+      );
+
+      const lote = pendientes.slice(
+        i,
+        i + CONFIG.MAX_LOTE
+      );
+
+      const envio = lote.map(construirEnvioPrueba);
+
+      const controlador = new AbortController();
+
+      controladorSync = controlador;
+
+      let datos;
+
+      try {
+
+        datos = await enviarLotePrueba(
+          envio,
+          controlador
+        );
+
+      } finally {
+
+        if (controladorSync === controlador) {
+          controladorSync = null;
+        }
+
+      }
+
+      verificar(
+        generacion === generacionSesion &&
+        navigator.onLine &&
+        !controlador.signal.aborted,
+        "Validacion interrumpida."
+      );
+
+      verificarRespuestaLote(datos, envio);
+
+      await actualizarValidaciones(
+        lote,
+        datos,
+        generacion
+      );
+
+      totalAceptadas += datos.cantidadAceptados;
+      totalRechazadas += datos.cantidadRechazados;
+
+      await mostrarHistorial();
+
+    }
+
+    mensaje(
+      "mensajeSincronizacion",
+      "VALIDACION FINALIZADA | Aceptadas: " +
+      totalAceptadas +
+      " | Rechazadas: " +
+      totalRechazadas +
+      " | Guardadas en Sheets: 0",
+      totalRechazadas === 0
+        ? "correcto"
+        : "pendiente"
+    );
+
+  } catch (error) {
+
+    if (generacion === generacionSesion) {
+
+      mensaje(
+        "mensajeSincronizacion",
+        "Validacion pendiente: " +
+        error.message +
+        " | Registros locales conservados.",
+        "pendiente"
+      );
+
+    }
+
+  } finally {
+
+    sincronizacionEnProceso = false;
+    controladorSync = null;
+
+    if (usuarioActual) {
+
+      el("botonCerrarSesion").disabled =
+        marcacionEnProceso;
+
+      await mostrarHistorial();
+
+    }
+
+    actualizarBotonSincronizar();
+
+  }
+}
 
 /* =========================================
    GPS
@@ -433,17 +876,9 @@ function obtenerGPS() {
 
       function(posicion) {
 
-        const latitud = Number(
-          posicion.coords.latitude
-        );
-
-        const longitud = Number(
-          posicion.coords.longitude
-        );
-
-        const precision = Number(
-          posicion.coords.accuracy
-        );
+        const latitud = Number(posicion.coords.latitude);
+        const longitud = Number(posicion.coords.longitude);
+        const precision = Number(posicion.coords.accuracy);
 
         if (
           !Number.isFinite(latitud) ||
@@ -500,7 +935,6 @@ function obtenerGPS() {
   });
 }
 
-
 /* =========================================
    SESION DE DEMOSTRACION
 ========================================= */
@@ -514,15 +948,7 @@ async function iniciarSesion(evento) {
   const rut = el("rut").value.trim();
   const clave = el("clave").value;
 
-  /*
-   * Credenciales publicas de demostracion.
-   * No constituyen autenticacion real.
-   */
-
-  if (
-    rut !== "DEMO" ||
-    clave !== "DEMO2026"
-  ) {
+  if (rut !== "DEMO" || clave !== "DEMO2026") {
 
     mensaje(
       "mensajeLogin",
@@ -560,27 +986,32 @@ async function iniciarSesion(evento) {
 
   el("botonActualizarHistorial").disabled = false;
   el("botonCerrarSesion").disabled = false;
-  el("botonSincronizar").disabled = true;
 
   el("descripcionActividad").value = "";
 
   actualizarContador();
+  actualizarBotonSincronizar();
 
   mensaje(
     "mensajeSincronizacion",
-    "Modo demostracion. No se enviaran marcaciones al servidor.",
+    "Modo prueba. Validacion API sin escritura real.",
     "pendiente"
   );
 
   await actualizarBotones();
   await mostrarHistorial();
 
-  verificarServidor();
+  gestionarCambioConexion();
 }
 
 function cerrarSesion() {
 
-  if (marcacionEnProceso) return;
+  if (
+    marcacionEnProceso ||
+    sincronizacionEnProceso
+  ) {
+    return;
+  }
 
   generacionSesion++;
 
@@ -610,6 +1041,7 @@ function cerrarSesion() {
   }
 
   actualizarContador();
+  actualizarBotonSincronizar();
 
   mensaje(
     "mensajeLogin",
@@ -617,7 +1049,6 @@ function cerrarSesion() {
     "correcto"
   );
 }
-
 
 /* =========================================
    CONTROL DE RECORRIDOS
@@ -707,7 +1138,6 @@ async function actualizarBotones() {
   }
 }
 
-
 /* =========================================
    DESCRIPCION DE ACTIVIDAD
 ========================================= */
@@ -722,7 +1152,6 @@ function actualizarContador() {
     CONFIG.MAX_DESCRIPCION +
     " caracteres";
 }
-
 
 /* =========================================
    REGISTRAR MARCACIONES
@@ -765,7 +1194,11 @@ async function registrarMarcacion(indice) {
   el("botonCerrarSesion").disabled = true;
   el("descripcionActividad").disabled = true;
 
+  actualizarBotonSincronizar();
+
   await actualizarBotones();
+
+  let guardado = false;
 
   try {
 
@@ -773,21 +1206,24 @@ async function registrarMarcacion(indice) {
       usuario.rut
     );
 
-    if (generacion !== generacionSesion) {
-      throw new Error("La sesion cambio.");
-    }
+    verificar(
+      generacion === generacionSesion,
+      "La sesion cambio."
+    );
 
-    if (indice !== estado.siguiente) {
-      throw new Error("Marcacion fuera de secuencia.");
-    }
+    verificar(
+      indice === estado.siguiente,
+      "Marcacion fuera de secuencia."
+    );
 
     const faena = indice === 0
       ? usuario.faena
       : estado.faenaRecorrido;
 
-    if (!faena) {
-      throw new Error("No existe faena asignada.");
-    }
+    verificar(
+      faena === "F001",
+      "Faena de prueba invalida."
+    );
 
     let gps = null;
     let incidencia = "";
@@ -825,49 +1261,34 @@ async function registrarMarcacion(indice) {
 
     }
 
-    if (generacion !== generacionSesion) {
-      throw new Error("La sesion cambio.");
-    }
+    verificar(
+      generacion === generacionSesion,
+      "La sesion cambio."
+    );
 
     const registro = {
-
       id: generarId(),
-
       rut: usuario.rut,
-
       nombre: usuario.nombre,
-
       tipo: TIPOS[indice],
-
       fechaHora: fechaHora,
-
       faena: faena,
-
       descripcionActividad: descripcion,
-
       latitud: gps ? gps.latitud : "",
-
       longitud: gps ? gps.longitud : "",
-
       precisionGPS: gps ? gps.precisionGPS : "",
-
       estadoGPS: gps ? "GPS_OK" : "SIN_GPS",
-
       incidencia: incidencia,
-
       estadoSync: "SOLO_PRUEBA",
-
       estadoRegistro: "SOLO_PRUEBA",
-
       esPrueba: true,
-
       modoRecorrido: true,
-
-      origen: "PWA_DEMO_1.1"
-
+      origen: "PWA_DEMO_1.2"
     };
 
     await guardarRegistro(registro);
+
+    guardado = true;
 
     el("descripcionActividad").value = "";
 
@@ -875,7 +1296,7 @@ async function registrarMarcacion(indice) {
 
     mensaje(
       "mensajeMarcacion",
-      "Marcacion de prueba guardada: " +
+      "Marcacion guardada localmente: " +
       registro.tipo,
       "correcto"
     );
@@ -894,14 +1315,23 @@ async function registrarMarcacion(indice) {
 
     marcacionEnProceso = false;
 
-    el("botonCerrarSesion").disabled = false;
+    el("botonCerrarSesion").disabled =
+      sincronizacionEnProceso;
+
     el("descripcionActividad").disabled = false;
 
     await actualizarBotones();
 
+    actualizarBotonSincronizar();
+
+  }
+
+  if (guardado && navigator.onLine) {
+
+    await sincronizarPruebas(false);
+
   }
 }
-
 
 /* =========================================
    FORMATO DE FECHA Y HORA
@@ -926,7 +1356,6 @@ function formatearFecha(fechaHora) {
     hour12: false
   });
 }
-
 
 /* =========================================
    GOOGLE MAPS
@@ -967,7 +1396,6 @@ function crearEnlaceMapa(registro) {
   );
 }
 
-
 /* =========================================
    HISTORIAL LOCAL
 ========================================= */
@@ -994,10 +1422,29 @@ async function mostrarHistorial() {
              Date.parse(a.fechaHora);
     });
 
-    el("contadorMarcaciones").textContent =
-      "Registros locales: " + registros.length;
+    const pendientes = registros.filter(
+      esPendientePrueba
+    ).length;
 
-    el("cantidadPendientes").textContent = "0";
+    const validadas = registros.filter(function(r) {
+      return (
+        r.esPrueba === true &&
+        r.estadoSync === "VALIDADA_PRUEBA"
+      );
+    }).length;
+
+    el("contadorMarcaciones").textContent =
+      "Registros locales: " + registros.length +
+      " | Validadas en prueba: " + validadas;
+
+    el("cantidadPendientes").textContent =
+      String(pendientes);
+
+    /*
+     * La validacion no equivale a
+     * sincronizacion permanente.
+     */
+
     el("cantidadSincronizadas").textContent = "0";
 
     if (!registros.length) {
@@ -1005,7 +1452,6 @@ async function mostrarHistorial() {
       const aviso = document.createElement("p");
 
       aviso.className = "aviso";
-
       aviso.textContent =
         "Todavia no existen marcaciones.";
 
@@ -1043,6 +1489,23 @@ async function mostrarHistorial() {
       agregarLinea("Estado: " + r.estadoSync);
 
       agregarLinea("GPS: " + r.estadoGPS);
+
+      if (r.detalleValidacion) {
+
+        agregarLinea(
+          "Validacion: " + r.detalleValidacion
+        );
+
+      }
+
+      if (r.fechaValidacion) {
+
+        agregarLinea(
+          "Fecha validacion: " +
+          formatearFecha(r.fechaValidacion)
+        );
+
+      }
 
       const descripcion = document.createElement("div");
 
@@ -1111,7 +1574,6 @@ async function mostrarHistorial() {
   }
 }
 
-
 /* =========================================
    SERVICE WORKER
 ========================================= */
@@ -1122,7 +1584,7 @@ function actualizarEstadoOffline() {
 
     mensaje(
       "estadoOffline",
-      "SERVICE WORKER ACTIVO - PWA " +
+      "SERVICE WORKER ACTIVO | APP " +
       CONFIG.VERSION,
       "correcto"
     );
@@ -1176,7 +1638,6 @@ async function iniciarServiceWorker() {
   }
 }
 
-
 /* =========================================
    INICIALIZACION
 ========================================= */
@@ -1191,7 +1652,7 @@ async function iniciarAplicacion() {
 
   mensaje(
     "estadoServidor",
-    "INICIANDO CONEXION API DE PRUEBAS...",
+    "INICIANDO API DE PRUEBAS | APP 1.2",
     "pendiente"
   );
 
@@ -1235,6 +1696,16 @@ async function iniciarAplicacion() {
   el("botonActualizarHistorial").addEventListener(
     "click",
     mostrarHistorial
+  );
+
+  el("botonSincronizar").textContent =
+    "VALIDAR MARCACIONES DE PRUEBA";
+
+  el("botonSincronizar").addEventListener(
+    "click",
+    function() {
+      sincronizarPruebas(true);
+    }
   );
 
   el("botonSincronizar").disabled = true;
