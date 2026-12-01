@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0">
+
+  <title>Prueba API - Control Horas Extras 2.0</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #eef2f7;
+      padding: 20px;
+      color: #17365d;
+    }
+
+    main {
+      max-width: 700px;
+      margin: auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+    }
+
+    button {
+      background: #17365d;
+      color: white;
+      border: none;
+      padding: 16px;
+      border-radius: 8px;
+      width: 100%;
+      font-size: 17px;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+    }
+
+    pre {
+      background: #eef2f7;
+      padding: 15px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .correcto {
+      color: green;
+    }
+
+    .error {
+      color: red;
+    }
+  </style>
+</head>
+
+<body>
+
+<main>
+
+  <h1>CONTROL HORAS EXTRAS</h1>
+  <h2>JAVIER CORTES 2.0</h2>
+
+  <h3>Prueba de conexion API</h3>
+
+  <p>Modo desarrollo - Solo lectura</p>
+
+  <button id="boton">
+    PROBAR CONEXION
+  </button>
+
+  <h3 id="estado">
+    Esperando prueba...
+  </h3>
+
+  <pre id="resultado"></pre>
+
+</main>
+
+<script>
+
+const API_URL =
+  "https://script.google.com/macros/s/AKfycbx92kA8a30W_1YG9slxEPbuH3ORCfuszPYqK0uRjNrUfVpS1xROr_VYBx3KaUo3w_-p/exec";
+
+const boton = document.getElementById("boton");
+const estado = document.getElementById("estado");
+const resultado = document.getElementById("resultado");
+
+async function probarConexion() {
+
+  boton.disabled = true;
+  estado.className = "";
+  estado.textContent = "Conectando con el servidor...";
+  resultado.textContent = "";
+
+  const controlador = new AbortController();
+
+  const tiempo = setTimeout(function() {
+    controlador.abort();
+  }, 30000);
+
+  try {
+
+    const respuesta = await fetch(API_URL, {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store",
+      signal: controlador.signal
+    });
+
+    if (!respuesta.ok) {
+      throw new Error("HTTP " + respuesta.status);
+    }
+
+    const datos = await respuesta.json();
+
+    resultado.textContent =
+      JSON.stringify(datos, null, 2);
+
+    if (
+      datos.correcto !== true ||
+      datos.servidor !== "CONECTADO" ||
+      datos.modo !== "SOLO_PRUEBA" ||
+      datos.baseDatosConectada !== false ||
+      datos.escrituraReal !== false ||
+      datos.guardadosEnSheets !== 0
+    ) {
+      throw new Error(
+        "Respuesta inesperada del servidor"
+      );
+    }
+
+    estado.className = "correcto";
+
+    estado.textContent =
+      "CONEXION EXITOSA - PRUEBA APROBADA";
+
+  } catch (error) {
+
+    estado.className = "error";
+
+    estado.textContent =
+      "ERROR DE CONEXION O VALIDACION";
+
+    resultado.textContent +=
+      "\n\nDetalle: " + error.message;
+
+  } finally {
+
+    clearTimeout(tiempo);
+    boton.disabled = false;
+
+  }
+}
+
+boton.addEventListener(
+  "click",
+  probarConexion
+);
+
+</script>
+
+</body>
+</html>
