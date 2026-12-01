@@ -1,23 +1,27 @@
 /*
  * CONTROL HORAS EXTRAS JAVIER CORTES 2.0
  * ARCHIVO: app.js
- * VERSION PWA: 1.0
+ * VERSION PWA: 1.1
  *
- * MODO DEMOSTRACION LOCAL
+ * CONEXION API DE PRUEBAS
+ * FUNCIONAMIENTO OFFLINE
  * SIN ESCRITURA EN GOOGLE SHEETS
  */
 
 "use strict";
 
 const CONFIG = Object.freeze({
-  VERSION: "1.0",
+  VERSION: "1.1",
   BD_NOMBRE: "control-horas-pwa-2",
   BD_VERSION: 1,
   ALMACEN: "marcaciones",
   MAX_DESCRIPCION: 500,
   ZONA_HORARIA: "America/Santiago",
   GPS_TIMEOUT: 20000,
-  MODO_PRUEBA: true
+  API_TIMEOUT: 30000,
+  API_INTERVALO: 60000,
+  MODO_PRUEBA: true,
+  API_URL: "https://script.google.com/macros/s/AKfycbx92kA8a30W_1YG9slxEPbuH3ORCfuszPYqK0uRjNrUfVpS1xROr_VYBx3KaUo3w_-p/exec"
 });
 
 const TIPOS = [
@@ -39,6 +43,10 @@ let usuarioActual = null;
 let marcacionEnProceso = false;
 let generacionSesion = 0;
 
+let servidorConectado = false;
+let controladorAPI = null;
+let generacionAPI = 0;
+
 function el(id) {
   return document.getElementById(id);
 }
@@ -51,6 +59,7 @@ function mensaje(id, texto, clase) {
 }
 
 function generarId() {
+
   if (
     window.crypto &&
     typeof crypto.randomUUID === "function"
@@ -59,6 +68,7 @@ function generarId() {
   }
 
   if (window.crypto && crypto.getRandomValues) {
+
     const bytes = new Uint8Array(16);
 
     crypto.getRandomValues(bytes);
@@ -107,9 +117,7 @@ function abrirBaseLocal() {
 
       const db = evento.target.result;
 
-      if (
-        !db.objectStoreNames.contains(CONFIG.ALMACEN)
-      ) {
+      if (!db.objectStoreNames.contains(CONFIG.ALMACEN)) {
 
         const almacen = db.createObjectStore(
           CONFIG.ALMACEN,
@@ -212,6 +220,10 @@ function obtenerRegistros(rut) {
       );
     };
 
+    tx.onabort = function() {
+      reject(new Error("Consulta local cancelada."));
+    };
+
   });
 }
 
@@ -237,6 +249,168 @@ function actualizarConexion() {
       "SIN CONEXION A INTERNET",
       "pendiente"
     );
+
+  }
+}
+
+
+/* =========================================
+   CONEXION API DE PRUEBAS
+========================================= */
+
+function cancelarConsultaAPI() {
+
+  generacionAPI++;
+
+  if (controladorAPI) {
+    controladorAPI.abort();
+    controladorAPI = null;
+  }
+
+  servidorConectado = false;
+}
+
+function verificarRespuestaAPI(datos) {
+
+  return (
+    datos &&
+    datos.correcto === true &&
+    datos.servicio === "CONTROL HORAS EXTRAS API PRUEBAS" &&
+    datos.servidor === "CONECTADO" &&
+    datos.modo === "SOLO_PRUEBA" &&
+    datos.baseDatosConectada === false &&
+    datos.escrituraReal === false &&
+    datos.guardadosEnSheets === 0
+  );
+}
+
+async function verificarServidor() {
+
+  actualizarConexion();
+
+  if (!navigator.onLine) {
+
+    cancelarConsultaAPI();
+
+    mensaje(
+      "estadoServidor",
+      "SERVIDOR SIN CONEXION - MODO OFFLINE",
+      "pendiente"
+    );
+
+    return false;
+  }
+
+  if (controladorAPI) {
+    return false;
+  }
+
+  const generacion = ++generacionAPI;
+
+  const controlador = new AbortController();
+
+  controladorAPI = controlador;
+
+  servidorConectado = false;
+
+  mensaje(
+    "estadoServidor",
+    "VERIFICANDO SERVIDOR DE PRUEBAS...",
+    "estado"
+  );
+
+  const tiempo = setTimeout(function() {
+    controlador.abort();
+  }, CONFIG.API_TIMEOUT);
+
+  try {
+
+    const url = new URL(CONFIG.API_URL);
+
+    url.searchParams.set("accion", "PING");
+
+    const respuesta = await fetch(url.href, {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      redirect: "follow",
+      cache: "no-store",
+      signal: controlador.signal
+    });
+
+    if (!respuesta.ok) {
+      throw new Error("HTTP " + respuesta.status);
+    }
+
+    const datos = await respuesta.json();
+
+    if (
+      generacion !== generacionAPI ||
+      !navigator.onLine
+    ) {
+      return false;
+    }
+
+    if (!verificarRespuestaAPI(datos)) {
+      throw new Error(
+        "Respuesta de servidor no autorizada."
+      );
+    }
+
+    servidorConectado = true;
+
+    mensaje(
+      "estadoServidor",
+      "SERVIDOR DE PRUEBAS CONECTADO",
+      "correcto"
+    );
+
+    return true;
+
+  } catch (error) {
+
+    if (generacion !== generacionAPI) {
+      return false;
+    }
+
+    servidorConectado = false;
+
+    mensaje(
+      "estadoServidor",
+      "SERVIDOR NO DISPONIBLE - REGISTRO LOCAL ACTIVO",
+      "pendiente"
+    );
+
+    return false;
+
+  } finally {
+
+    clearTimeout(tiempo);
+
+    if (controladorAPI === controlador) {
+      controladorAPI = null;
+    }
+
+  }
+}
+
+function gestionarCambioConexion() {
+
+  actualizarConexion();
+
+  if (!navigator.onLine) {
+
+    cancelarConsultaAPI();
+
+    mensaje(
+      "estadoServidor",
+      "SERVIDOR SIN CONEXION - MODO OFFLINE",
+      "pendiente"
+    );
+
+  } else {
+
+    verificarServidor();
 
   }
 }
@@ -341,9 +515,8 @@ async function iniciarSesion(evento) {
   const clave = el("clave").value;
 
   /*
-   * Cuenta ficticia.
-   * Estas credenciales son publicas y
-   * NO constituyen autenticacion real.
+   * Credenciales publicas de demostracion.
+   * No constituyen autenticacion real.
    */
 
   if (
@@ -389,14 +562,20 @@ async function iniciarSesion(evento) {
   el("botonCerrarSesion").disabled = false;
   el("botonSincronizar").disabled = true;
 
+  el("descripcionActividad").value = "";
+
+  actualizarContador();
+
   mensaje(
     "mensajeSincronizacion",
-    "Modo demostracion. No se enviaran datos al servidor.",
+    "Modo demostracion. No se enviaran marcaciones al servidor.",
     "pendiente"
   );
 
   await actualizarBotones();
   await mostrarHistorial();
+
+  verificarServidor();
 }
 
 function cerrarSesion() {
@@ -419,10 +598,12 @@ function cerrarSesion() {
 
   el("cantidadPendientes").textContent = "0";
   el("cantidadSincronizadas").textContent = "0";
+
   el("contadorMarcaciones").textContent =
     "Registros locales: 0";
 
   el("formLogin").reset();
+  el("clave").type = "password";
 
   for (let i = 0; i < 4; i++) {
     el("marca" + i).disabled = true;
@@ -501,7 +682,12 @@ async function actualizarBotones() {
 
     const estado = await obtenerEstadoRecorrido(rut);
 
-    if (generacion !== generacionSesion) return;
+    if (
+      generacion !== generacionSesion ||
+      marcacionEnProceso
+    ) {
+      return;
+    }
 
     el("marca" + estado.siguiente).disabled = false;
 
@@ -547,7 +733,10 @@ async function registrarMarcacion(indice) {
   if (
     marcacionEnProceso ||
     !usuarioActual ||
-    !baseLocal
+    !baseLocal ||
+    !Number.isInteger(indice) ||
+    indice < 0 ||
+    indice >= TIPOS.length
   ) {
     return;
   }
@@ -555,19 +744,12 @@ async function registrarMarcacion(indice) {
   const usuario = Object.assign({}, usuarioActual);
   const generacion = generacionSesion;
 
-  /*
-   * Se captura la hora al presionar el boton,
-   * no despues de esperar la respuesta GPS.
-   */
-
   const fechaHora = new Date().toISOString();
 
   const descripcion = el("descripcionActividad")
     .value.trim();
 
-  if (
-    descripcion.length > CONFIG.MAX_DESCRIPCION
-  ) {
+  if (descripcion.length > CONFIG.MAX_DESCRIPCION) {
 
     mensaje(
       "mensajeMarcacion",
@@ -681,7 +863,7 @@ async function registrarMarcacion(indice) {
 
       modoRecorrido: true,
 
-      origen: "PWA_DEMO_1.0"
+      origen: "PWA_DEMO_1.1"
 
     };
 
@@ -816,7 +998,6 @@ async function mostrarHistorial() {
       "Registros locales: " + registros.length;
 
     el("cantidadPendientes").textContent = "0";
-
     el("cantidadSincronizadas").textContent = "0";
 
     if (!registros.length) {
@@ -890,6 +1071,7 @@ async function mostrarHistorial() {
 
         if (
           r.precisionGPS !== "" &&
+          r.precisionGPS != null &&
           Number.isFinite(Number(r.precisionGPS))
         ) {
 
@@ -934,6 +1116,28 @@ async function mostrarHistorial() {
    SERVICE WORKER
 ========================================= */
 
+function actualizarEstadoOffline() {
+
+  if (navigator.serviceWorker.controller) {
+
+    mensaje(
+      "estadoOffline",
+      "SERVICE WORKER ACTIVO - PWA " +
+      CONFIG.VERSION,
+      "correcto"
+    );
+
+  } else {
+
+    mensaje(
+      "estadoOffline",
+      "Service Worker registrado. Recargue con internet.",
+      "pendiente"
+    );
+
+  }
+}
+
 async function iniciarServiceWorker() {
 
   if (!("serviceWorker" in navigator)) {
@@ -949,27 +1153,17 @@ async function iniciarServiceWorker() {
 
   try {
 
-    await navigator.serviceWorker.register(
-      "./sw.js"
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      actualizarEstadoOffline
     );
 
-    if (navigator.serviceWorker.controller) {
+    await navigator.serviceWorker.register(
+      "./sw.js",
+      { updateViaCache: "none" }
+    );
 
-      mensaje(
-        "estadoOffline",
-        "Service Worker activo. Prueba offline pendiente.",
-        "correcto"
-      );
-
-    } else {
-
-      mensaje(
-        "estadoOffline",
-        "Service Worker registrado. Recargue con internet.",
-        "pendiente"
-      );
-
-    }
+    actualizarEstadoOffline();
 
   } catch (error) {
 
@@ -991,11 +1185,13 @@ async function iniciarAplicacion() {
 
   actualizarConexion();
 
+  el("descripcionActividad").value = "";
+
   actualizarContador();
 
   mensaje(
     "estadoServidor",
-    "MODO PRUEBA - SERVIDOR DESCONECTADO",
+    "INICIANDO CONEXION API DE PRUEBAS...",
     "pendiente"
   );
 
@@ -1045,13 +1241,32 @@ async function iniciarAplicacion() {
 
   window.addEventListener(
     "online",
-    actualizarConexion
+    gestionarCambioConexion
   );
 
   window.addEventListener(
     "offline",
-    actualizarConexion
+    gestionarCambioConexion
   );
+
+  document.addEventListener(
+    "visibilitychange",
+    function() {
+
+      if (document.visibilityState === "visible") {
+        gestionarCambioConexion();
+      }
+
+    }
+  );
+
+  setInterval(function() {
+
+    if (document.visibilityState === "visible") {
+      gestionarCambioConexion();
+    }
+
+  }, CONFIG.API_INTERVALO);
 
   try {
 
@@ -1085,6 +1300,8 @@ async function iniciarAplicacion() {
   }
 
   iniciarServiceWorker();
+
+  gestionarCambioConexion();
 
 }
 
