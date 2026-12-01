@@ -1,13 +1,15 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+
   <meta charset="UTF-8">
   <meta name="viewport"
         content="width=device-width, initial-scale=1.0">
 
-  <title>Prueba API 1.2 - Control Horas Extras</title>
+  <title>Prueba API 1.3 - Control Horas Extras</title>
 
   <style>
+
     body {
       font-family: Arial, sans-serif;
       background: #eef2f7;
@@ -16,7 +18,7 @@
     }
 
     main {
-      max-width: 700px;
+      max-width: 750px;
       margin: auto;
       background: white;
       padding: 25px;
@@ -30,13 +32,18 @@
       padding: 16px;
       border-radius: 8px;
       width: 100%;
-      font-size: 17px;
+      font-size: 16px;
       cursor: pointer;
       margin-bottom: 12px;
     }
 
     button:disabled {
       opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .principal {
+      background: #247342;
     }
 
     pre {
@@ -58,7 +65,27 @@
     .pendiente {
       color: #a66b00;
     }
+
+    .aviso {
+      background: #fff3cd;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+
+    .resumen {
+      background: #eef2f7;
+      padding: 15px;
+      border-radius: 8px;
+      margin-top: 20px;
+    }
+
+    .resumen p {
+      margin: 8px 0;
+    }
+
   </style>
+
 </head>
 
 <body>
@@ -66,11 +93,16 @@
 <main>
 
   <h1>CONTROL HORAS EXTRAS</h1>
+
   <h2>JAVIER CORTES 2.0</h2>
 
-  <h3>Prueba de conexion API 1.2</h3>
+  <h3>Prueba de integracion API 1.3</h3>
 
-  <p>Modo desarrollo - Sin escritura real</p>
+  <div class="aviso">
+    MODO DESARROLLO<br>
+    Solo registros ficticios.<br>
+    Sin escritura real en Google Sheets.
+  </div>
 
   <button id="botonGet">
     1. PROBAR CONEXION GET
@@ -84,20 +116,80 @@
     3. PROBAR ACCION NO AUTORIZADA
   </button>
 
-  <h3 id="estadoGet" class="pendiente">
-    GET: PENDIENTE
-  </h3>
+  <button id="botonMarcaciones">
+    4. VALIDAR CUATRO MARCACIONES
+  </button>
 
-  <h3 id="estadoPost" class="pendiente">
-    POST: PENDIENTE
-  </h3>
+  <button id="botonDuplicados">
+    5. PROBAR UUID DUPLICADO
+  </button>
 
-  <h3 id="estadoSeguridad" class="pendiente">
-    SEGURIDAD: PENDIENTE
-  </h3>
+  <button id="botonTipo">
+    6. PROBAR TIPO INVALIDO
+  </button>
+
+  <button id="botonDescripcion">
+    7. PROBAR LIMITE 500 CARACTERES
+  </button>
+
+  <button id="botonReal">
+    8. PROBAR BLOQUEO REGISTRO NO FICTICIO
+  </button>
+
+  <button id="botonTodas" class="principal">
+    EJECUTAR TODAS LAS PRUEBAS
+  </button>
+
+  <div class="resumen">
+
+    <h3>Estado de las pruebas</h3>
+
+    <p id="estadoGET" class="pendiente">
+      GET: PENDIENTE
+    </p>
+
+    <p id="estadoPOST" class="pendiente">
+      POST: PENDIENTE
+    </p>
+
+    <p id="estadoSEGURIDAD" class="pendiente">
+      SEGURIDAD: PENDIENTE
+    </p>
+
+    <p id="estadoMARCACIONES" class="pendiente">
+      MARCACIONES: PENDIENTE
+    </p>
+
+    <p id="estadoDUPLICADOS" class="pendiente">
+      DUPLICADOS: PENDIENTE
+    </p>
+
+    <p id="estadoTIPO" class="pendiente">
+      TIPO INVALIDO: PENDIENTE
+    </p>
+
+    <p id="estadoDESCRIPCION" class="pendiente">
+      DESCRIPCION: PENDIENTE
+    </p>
+
+    <p id="estadoREAL" class="pendiente">
+      REGISTRO NO FICTICIO: PENDIENTE
+    </p>
+
+    <hr>
+
+    <p id="contadorPruebas">
+      Pruebas aprobadas: 0 / 8
+    </p>
+
+    <p id="guardados">
+      Escritura en Sheets: NO VERIFICADA
+    </p>
+
+  </div>
 
   <h3 id="estado">
-    Esperando prueba...
+    Esperando pruebas...
   </h3>
 
   <pre id="resultado"></pre>
@@ -106,17 +198,41 @@
 
 <script>
 
+"use strict";
+
 const API_URL =
   "https://script.google.com/macros/s/AKfycbx92kA8a30W_1YG9slxEPbuH3ORCfuszPYqK0uRjNrUfVpS1xROr_VYBx3KaUo3w_-p/exec";
 
-const botonGet =
-  document.getElementById("botonGet");
+const VERSION_API_ESPERADA = "1.1";
 
-const botonPost =
-  document.getElementById("botonPost");
+const TIPOS = [
+  "SALIDA DE CASA",
+  "LLEGADA A FAENA",
+  "SALIDA DE FAENA",
+  "LLEGADA A CASA"
+];
 
-const botonSeguridad =
-  document.getElementById("botonSeguridad");
+const pruebas = {
+  GET: null,
+  POST: null,
+  SEGURIDAD: null,
+  MARCACIONES: null,
+  DUPLICADOS: null,
+  TIPO: null,
+  DESCRIPCION: null,
+  REAL: null
+};
+
+const botones = {
+  GET: "botonGet",
+  POST: "botonPost",
+  SEGURIDAD: "botonSeguridad",
+  MARCACIONES: "botonMarcaciones",
+  DUPLICADOS: "botonDuplicados",
+  TIPO: "botonTipo",
+  DESCRIPCION: "botonDescripcion",
+  REAL: "botonReal"
+};
 
 const estado =
   document.getElementById("estado");
@@ -124,32 +240,25 @@ const estado =
 const resultado =
   document.getElementById("resultado");
 
-const pruebas = {
-  GET: false,
-  POST: false,
-  SEGURIDAD: false
-};
+let ejecutando = false;
 
 function bloquearBotones(bloquear) {
 
-  botonGet.disabled = bloquear;
-  botonPost.disabled = bloquear;
-  botonSeguridad.disabled = bloquear;
+  document.querySelectorAll("button")
+    .forEach(function(boton) {
+
+      boton.disabled = bloquear;
+
+    });
 
 }
 
 function actualizarEstado(tipo, correcto) {
 
-  const elementos = {
-    GET: "estadoGet",
-    POST: "estadoPost",
-    SEGURIDAD: "estadoSeguridad"
-  };
+  pruebas[tipo] = correcto;
 
   const elemento =
-    document.getElementById(elementos[tipo]);
-
-  pruebas[tipo] = correcto;
+    document.getElementById("estado" + tipo);
 
   elemento.className =
     correcto ? "correcto" : "error";
@@ -158,34 +267,80 @@ function actualizarEstado(tipo, correcto) {
     tipo + ": " +
     (correcto ? "APROBADA" : "RECHAZADA");
 
+  const aprobadas =
+    Object.values(pruebas).filter(function(valor) {
+
+      return valor === true;
+
+    }).length;
+
+  document.getElementById(
+    "contadorPruebas"
+  ).textContent =
+    "Pruebas aprobadas: " + aprobadas + " / 8";
+
 }
 
-function verificarRespuesta(datos) {
+function verificar(condicion, mensaje) {
 
-  return (
-    datos &&
-    datos.correcto === true &&
-    datos.servidor === "CONECTADO" &&
-    datos.modo === "SOLO_PRUEBA" &&
+  if (!condicion) {
+
+    throw new Error(mensaje);
+
+  }
+
+}
+
+function verificarProteccion(datos) {
+
+  verificar(
     datos.baseDatosConectada === false &&
     datos.escrituraReal === false &&
-    datos.guardadosEnSheets === 0
+    datos.guardadosEnSheets === 0,
+    "Proteccion de base de datos no confirmada"
   );
+
+  document.getElementById(
+    "guardados"
+  ).textContent =
+    "Ultima respuesta verificada: 0 guardados en Sheets";
 
 }
 
-async function ejecutarPrueba(tipo) {
+function crearMarcaciones() {
 
-  bloquearBotones(true);
+  const inicio = Date.now() - 14400000;
 
-  estado.className = "";
-  estado.textContent =
-    "Ejecutando prueba " + tipo + "...";
+  return TIPOS.map(function(tipo, indice) {
 
-  resultado.textContent = "";
+    return {
 
-  const controlador =
-    new AbortController();
+      id: crypto.randomUUID(),
+
+      rut: "DEMO",
+
+      tipo: tipo,
+
+      fechaHora: new Date(
+        inicio + indice * 3600000
+      ).toISOString(),
+
+      faena: "F001",
+
+      descripcionActividad:
+        "ACTIVIDAD FICTICIA " + (indice + 1),
+
+      esPrueba: true
+
+    };
+
+  });
+
+}
+
+async function solicitarApi(metodo, datos) {
+
+  const controlador = new AbortController();
 
   const tiempo = setTimeout(function() {
 
@@ -198,74 +353,271 @@ async function ejecutarPrueba(tipo) {
     let url = API_URL;
 
     const opciones = {
+
+      method: metodo,
       mode: "cors",
       credentials: "omit",
       redirect: "follow",
       cache: "no-store",
       signal: controlador.signal
+
     };
 
-    if (tipo === "GET") {
+    if (metodo === "GET") {
 
-      url += "?accion=PING";
-
-      opciones.method = "GET";
+      url += "?accion=PING&t=" + Date.now();
 
     } else {
-
-      opciones.method = "POST";
 
       opciones.headers = {
         "Content-Type": "text/plain;charset=UTF-8"
       };
 
-      opciones.body = JSON.stringify({
-
-        accion:
-          tipo === "SEGURIDAD"
-            ? "ACCION_FICTICIA_NO_AUTORIZADA"
-            : "PING"
-
-      });
+      opciones.body = JSON.stringify(datos);
 
     }
 
     const respuesta =
       await fetch(url, opciones);
 
-    if (!respuesta.ok) {
+    verificar(
+      respuesta.ok,
+      "Error HTTP " + respuesta.status
+    );
 
-      throw new Error(
-        "HTTP " + respuesta.status
+    return await respuesta.json();
+
+  } finally {
+
+    clearTimeout(tiempo);
+
+  }
+
+}
+
+function verificarPing(datos) {
+
+  verificar(
+
+    datos.correcto === true &&
+    datos.version === VERSION_API_ESPERADA &&
+    datos.servidor === "CONECTADO" &&
+    datos.modo === "SOLO_PRUEBA",
+
+    "Respuesta PING inesperada"
+
+  );
+
+  verificarProteccion(datos);
+
+}
+
+function verificarLote(
+  datos,
+  registros,
+  aceptados,
+  rechazados
+) {
+
+  verificar(
+
+    datos.correcto === true &&
+    datos.version === VERSION_API_ESPERADA &&
+    datos.modo === "SOLO_VALIDACION" &&
+    datos.almacenamientoPermanente === false &&
+    datos.recibidos === registros.length &&
+    datos.cantidadAceptados === aceptados &&
+    datos.cantidadRechazados === rechazados &&
+    Array.isArray(datos.aceptados) &&
+    Array.isArray(datos.rechazados) &&
+    datos.aceptados.length === aceptados &&
+    datos.rechazados.length === rechazados,
+
+    "Resultado de validacion inesperado"
+
+  );
+
+  const indices = new Set();
+
+  datos.aceptados.forEach(function(item) {
+
+    verificar(
+
+      Number.isInteger(item.indice) &&
+      item.indice >= 0 &&
+      item.indice < registros.length &&
+      !indices.has(item.indice) &&
+      item.id === registros[item.indice].id.toLowerCase() &&
+      item.estado === "VALIDADA_PRUEBA",
+
+      "Confirmacion de UUID invalida"
+
+    );
+
+    indices.add(item.indice);
+
+  });
+
+  datos.rechazados.forEach(function(item) {
+
+    verificar(
+
+      Number.isInteger(item.indice) &&
+      item.indice >= 0 &&
+      item.indice < registros.length &&
+      !indices.has(item.indice) &&
+      typeof item.motivo === "string" &&
+      item.motivo.length > 0,
+
+      "Rechazo de registro invalido"
+
+    );
+
+    indices.add(item.indice);
+
+  });
+
+  verificar(
+    indices.size === registros.length,
+    "Faltan registros en la respuesta"
+  );
+
+  verificarProteccion(datos);
+
+}
+
+async function ejecutarPrueba(tipo) {
+
+  estado.className = "pendiente";
+
+  estado.textContent =
+    "Ejecutando prueba " + tipo + "...";
+
+  try {
+
+    let datos;
+
+    if (tipo === "GET") {
+
+      datos = await solicitarApi("GET");
+
+      verificarPing(datos);
+
+    } else if (tipo === "POST") {
+
+      datos = await solicitarApi("POST", {
+        accion: "PING"
+      });
+
+      verificarPing(datos);
+
+    } else if (tipo === "SEGURIDAD") {
+
+      datos = await solicitarApi("POST", {
+
+        accion: "ACCION_FICTICIA_NO_AUTORIZADA"
+
+      });
+
+      verificar(
+
+        datos.correcto === false &&
+        datos.mensaje === "Accion no autorizada",
+
+        "Accion no autorizada no bloqueada"
+
       );
-
-    }
-
-    const datos =
-      await respuesta.json();
-
-    resultado.textContent =
-      JSON.stringify(datos, null, 2);
-
-    if (tipo === "SEGURIDAD") {
-
-      if (
-        datos.correcto !== false ||
-        datos.mensaje !== "Accion no autorizada"
-      ) {
-
-        throw new Error(
-          "Respuesta de seguridad inesperada"
-        );
-
-      }
 
     } else {
 
-      if (!verificarRespuesta(datos)) {
+      let registros = crearMarcaciones();
 
-        throw new Error(
-          "Respuesta inesperada del servidor"
+      let aceptados = 4;
+      let rechazados = 0;
+      let motivoEsperado = "";
+
+      if (tipo === "DUPLICADOS") {
+
+        registros = [
+          registros[0],
+          Object.assign({}, registros[0])
+        ];
+
+        aceptados = 1;
+        rechazados = 1;
+
+        motivoEsperado =
+          "UUID duplicado en el lote";
+
+      }
+
+      if (tipo === "TIPO") {
+
+        registros = [registros[0]];
+
+        registros[0].tipo = "TIPO INVALIDO";
+
+        aceptados = 0;
+        rechazados = 1;
+
+        motivoEsperado =
+          "Tipo de marcacion invalido";
+
+      }
+
+      if (tipo === "DESCRIPCION") {
+
+        registros = [registros[0]];
+
+        registros[0].descripcionActividad =
+          "A".repeat(501);
+
+        aceptados = 0;
+        rechazados = 1;
+
+        motivoEsperado =
+          "Descripcion invalida";
+
+      }
+
+      if (tipo === "REAL") {
+
+        registros = [registros[0]];
+
+        registros[0].esPrueba = false;
+
+        aceptados = 0;
+        rechazados = 1;
+
+        motivoEsperado =
+          "Solo se permiten registros ficticios";
+
+      }
+
+      datos = await solicitarApi("POST", {
+
+        accion: "VALIDAR_MARCACIONES_PRUEBA",
+
+        registros: registros
+
+      });
+
+      verificarLote(
+        datos,
+        registros,
+        aceptados,
+        rechazados
+      );
+
+      if (motivoEsperado) {
+
+        verificar(
+
+          datos.rechazados[0].motivo ===
+          motivoEsperado,
+
+          "Motivo de rechazo inesperado"
+
         );
 
       }
@@ -274,21 +626,30 @@ async function ejecutarPrueba(tipo) {
 
     actualizarEstado(tipo, true);
 
+    resultado.textContent +=
+      "\n=== " + tipo + " APROBADA ===\n" +
+      JSON.stringify(datos, null, 2) +
+      "\n";
+
     estado.className = "correcto";
 
     estado.textContent =
       "PRUEBA " + tipo + " APROBADA";
 
     if (
-      pruebas.GET &&
-      pruebas.POST &&
-      pruebas.SEGURIDAD
+      Object.values(pruebas).every(function(valor) {
+
+        return valor === true;
+
+      })
     ) {
 
       estado.textContent =
-        "TODAS LAS PRUEBAS APROBADAS";
+        "TODAS LAS PRUEBAS APROBADAS - 8 / 8";
 
     }
+
+    return true;
 
   } catch (error) {
 
@@ -300,11 +661,35 @@ async function ejecutarPrueba(tipo) {
       "ERROR EN PRUEBA " + tipo;
 
     resultado.textContent +=
-      "\n\nDetalle: " + error.message;
+      "\n=== ERROR " + tipo + " ===\n" +
+      error.message +
+      "\n";
+
+    return false;
+
+  }
+
+}
+
+async function ejecutarIndividual(tipo) {
+
+  if (ejecutando) {
+    return;
+  }
+
+  ejecutando = true;
+
+  bloquearBotones(true);
+
+  resultado.textContent = "";
+
+  try {
+
+    await ejecutarPrueba(tipo);
 
   } finally {
 
-    clearTimeout(tiempo);
+    ejecutando = false;
 
     bloquearBotones(false);
 
@@ -312,26 +697,85 @@ async function ejecutarPrueba(tipo) {
 
 }
 
-botonGet.addEventListener(
-  "click",
-  function() {
-    ejecutarPrueba("GET");
-  }
-);
+async function ejecutarTodas() {
 
-botonPost.addEventListener(
-  "click",
-  function() {
-    ejecutarPrueba("POST");
+  if (ejecutando) {
+    return;
   }
-);
 
-botonSeguridad.addEventListener(
-  "click",
-  function() {
-    ejecutarPrueba("SEGURIDAD");
+  ejecutando = true;
+
+  bloquearBotones(true);
+
+  resultado.textContent = "";
+
+  Object.keys(pruebas).forEach(function(tipo) {
+
+    pruebas[tipo] = null;
+
+    const elemento =
+      document.getElementById("estado" + tipo);
+
+    elemento.className = "pendiente";
+
+    elemento.textContent =
+      tipo + ": PENDIENTE";
+
+  });
+
+  document.getElementById(
+    "contadorPruebas"
+  ).textContent =
+    "Pruebas aprobadas: 0 / 8";
+
+  document.getElementById(
+    "guardados"
+  ).textContent =
+    "Escritura en Sheets: NO VERIFICADA";
+
+  try {
+
+    for (const tipo of Object.keys(pruebas)) {
+
+      const correcto =
+        await ejecutarPrueba(tipo);
+
+      if (!correcto) {
+
+        estado.textContent =
+          "PRUEBAS DETENIDAS POR ERROR EN " + tipo;
+
+        break;
+
+      }
+
+    }
+
+  } finally {
+
+    ejecutando = false;
+
+    bloquearBotones(false);
+
   }
-);
+
+}
+
+Object.keys(botones).forEach(function(tipo) {
+
+  document.getElementById(
+    botones[tipo]
+  ).addEventListener("click", function() {
+
+    ejecutarIndividual(tipo);
+
+  });
+
+});
+
+document.getElementById(
+  "botonTodas"
+).addEventListener("click", ejecutarTodas);
 
 </script>
 
