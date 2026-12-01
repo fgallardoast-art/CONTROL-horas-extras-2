@@ -1,9 +1,15 @@
 /*
- * CONTROL HORAS EXTRAS 2.0
- * SERVICE WORKER - VERSION 1.0
+ * CONTROL HORAS EXTRAS JAVIER CORTES 2.0
+ * ARCHIVO: sw.js
+ * SERVICE WORKER - VERSION 1.1
+ *
+ * FUNCIONAMIENTO OFFLINE
+ * SIN ACCESO A GOOGLE SHEETS
  */
 
-const CACHE_NAME = "control-horas-extras-v1";
+"use strict";
+
+const CACHE_NAME = "control-horas-extras-v1.1";
 
 const ARCHIVOS_OFFLINE = [
   "./",
@@ -13,44 +19,109 @@ const ARCHIVOS_OFFLINE = [
   "./manifest.json"
 ];
 
-// INSTALACION
+const URL_INICIO = new URL(
+  "./index.html",
+  self.registration.scope
+).href;
+
+const ARCHIVOS_PERMITIDOS = new Set(
+  ARCHIVOS_OFFLINE.map(function(archivo) {
+    return new URL(
+      archivo,
+      self.registration.scope
+    ).href;
+  })
+);
+
+
+/* =========================================
+   INSTALACION
+========================================= */
 
 self.addEventListener("install", function(event) {
+
   event.waitUntil(
+
     caches.open(CACHE_NAME)
+
       .then(function(cache) {
-        return cache.addAll(ARCHIVOS_OFFLINE);
+
+        const solicitudes = ARCHIVOS_OFFLINE.map(
+          function(archivo) {
+
+            return new Request(
+              new URL(
+                archivo,
+                self.registration.scope
+              ).href,
+              { cache: "reload" }
+            );
+
+          }
+        );
+
+        return cache.addAll(solicitudes);
+
       })
+
       .then(function() {
+
         return self.skipWaiting();
+
       })
+
   );
+
 });
 
-// ACTIVACION
+
+/* =========================================
+   ACTIVACION
+========================================= */
 
 self.addEventListener("activate", function(event) {
+
   event.waitUntil(
+
     caches.keys()
+
       .then(function(nombres) {
+
         return Promise.all(
+
           nombres.map(function(nombre) {
+
             if (
-              nombre.startsWith("control-horas-extras-") &&
+              nombre.startsWith(
+                "control-horas-extras-"
+              ) &&
               nombre !== CACHE_NAME
             ) {
+
               return caches.delete(nombre);
+
             }
+
           })
+
         );
+
       })
+
       .then(function() {
+
         return self.clients.claim();
+
       })
+
   );
+
 });
 
-// FUNCIONAMIENTO SIN INTERNET
+
+/* =========================================
+   FUNCIONAMIENTO OFFLINE
+========================================= */
 
 self.addEventListener("fetch", function(event) {
 
@@ -62,56 +133,120 @@ self.addEventListener("fetch", function(event) {
 
   const url = new URL(solicitud.url);
 
+  /*
+   * No interceptar solicitudes externas.
+   * La API debe responder directamente.
+   */
+
   if (url.origin !== self.location.origin) {
     return;
   }
 
-  const archivosPermitidos = ARCHIVOS_OFFLINE.map(
-    function(archivo) {
-      return new URL(
-        archivo,
-        self.registration.scope
-      ).href;
-    }
-  );
+  /*
+   * Normalizar parametros adicionales.
+   */
 
-  if (!archivosPermitidos.includes(url.href)) {
+  const urlNormalizada = new URL(url.href);
+
+  urlNormalizada.search = "";
+  urlNormalizada.hash = "";
+
+  const claveCache = urlNormalizada.href;
+
+  if (
+    !ARCHIVOS_PERMITIDOS.has(claveCache)
+  ) {
     return;
   }
 
   event.respondWith(
-    fetch(solicitud)
-      .then(function(respuesta) {
 
-        if (respuesta.ok) {
-          const copia = respuesta.clone();
+    responderSolicitud(
+      solicitud,
+      claveCache
+    )
 
-          return caches.open(CACHE_NAME)
-            .then(function(cache) {
-              return cache.put(solicitud, copia);
-            })
-            .catch(function() {})
-            .then(function() {
-              return respuesta;
-            });
-        }
-
-        return respuesta;
-      })
-      .catch(function() {
-        return caches.match(solicitud)
-          .then(function(guardado) {
-
-            if (guardado) {
-              return guardado;
-            }
-
-            if (solicitud.mode === "navigate") {
-              return caches.match("./index.html");
-            }
-
-            return Response.error();
-          });
-      })
   );
+
 });
+
+
+/* =========================================
+   RESPUESTA ONLINE Y OFFLINE
+========================================= */
+
+async function responderSolicitud(
+  solicitud,
+  claveCache
+) {
+
+  const cache = await caches.open(
+    CACHE_NAME
+  );
+
+  try {
+
+    const respuesta = await fetch(
+      solicitud,
+      { cache: "no-cache" }
+    );
+
+    if (respuesta.ok) {
+
+      try {
+
+        await cache.put(
+          claveCache,
+          respuesta.clone()
+        );
+
+      } catch (errorCache) {
+
+        console.warn(
+          "No se pudo actualizar cache:",
+          errorCache
+        );
+
+      }
+
+      return respuesta;
+
+    }
+
+    const guardado = await cache.match(
+      claveCache
+    );
+
+    return guardado || respuesta;
+
+  } catch (errorRed) {
+
+    const guardado = await cache.match(
+      claveCache
+    );
+
+    if (guardado) {
+
+      return guardado;
+
+    }
+
+    if (solicitud.mode === "navigate") {
+
+      const inicio = await cache.match(
+        URL_INICIO
+      );
+
+      if (inicio) {
+
+        return inicio;
+
+      }
+
+    }
+
+    return Response.error();
+
+  }
+
+}
